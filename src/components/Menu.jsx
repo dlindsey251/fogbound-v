@@ -3,8 +3,6 @@ import useGameStore from '../store/useGameStore';
 import { clearProgressStorage, LS_GLOBAL_RESET_APPLIED, LS_GLOBAL_RESET_EPOCH } from '../utils/resetProgress';
 import { isMetricsOptedOut, setMetricsOptOut } from '../utils/metrics';
 
-const OWNER_PASSCODE = 'fogbound-owner';
-const SUPER_OWNER_PASSCODE = 'dermyrius lindsey';
 const LS_MENU_UNLOCKED_SESSION = 'fogbound-menu-unlocked-session';
 const LS_IBIT_FULL = 'fogbound_ibit_full';
 const LS_IBIT_MENU_REVEAL = 'fogbound_ibit_menu_reveal';
@@ -51,12 +49,9 @@ export default function Menu() {
     () => localStorage.getItem('fogbound_entry1_picked') === '1'
   );
   const [externalAttentionTarget, setExternalAttentionTarget] = useState(null);
-  const [ownerUnlocked, setOwnerUnlocked] = useState(
-    () => sessionStorage.getItem('fogbound-owner-unlocked') === '1'
-  );
-  const [superOwnerUnlocked, setSuperOwnerUnlocked] = useState(
-    () => sessionStorage.getItem('fogbound-super-owner-unlocked') === '1'
-  );
+  const [ownerUnlocked, setOwnerUnlocked] = useState(false);
+  const ownerPasscode = useRef('');
+  const [ownerMetricsError, setOwnerMetricsError] = useState('');
   const [ownerMetrics, setOwnerMetrics] = useState(null);
   const [ownerMetricsStatus, setOwnerMetricsStatus] = useState('idle');
   const [metricsOptedOut, setMetricsOptedOutState] = useState(() => isMetricsOptedOut());
@@ -239,41 +234,49 @@ export default function Menu() {
     setActiveOverlay('ibit', 'menu');
   };
 
-  const handleOwnerUnlock = () => {
-    const input = window.prompt('Owner passcode');
-    if (input === OWNER_PASSCODE) {
-      sessionStorage.setItem('fogbound-owner-unlocked', '1');
-      setOwnerUnlocked(true);
-    }
+  const lockOwnerTools = () => {
+    ownerPasscode.current = '';
+    setOwnerUnlocked(false);
+    setOwnerMetrics(null);
+    setOwnerMetricsStatus('idle');
   };
 
   const fetchOwnerMetrics = async () => {
+    const passcode = ownerPasscode.current;
+    if (!passcode) return;
     setOwnerMetricsStatus('loading');
+    setOwnerMetricsError('');
     try {
       const res = await fetch('/api/metrics', {
-        headers: { 'x-owner-passcode': OWNER_PASSCODE },
+        headers: { 'x-owner-passcode': passcode },
         cache: 'no-store',
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Metrics unavailable');
+      if (ownerPasscode.current !== passcode) return;
+      if (res.status === 403) {
+        lockOwnerTools();
+        setOwnerMetricsError('That passcode was not accepted.');
+        return;
       }
+      if (!res.ok || !data?.ok) throw new Error('Metrics unavailable');
       setOwnerMetrics(data);
+      setOwnerUnlocked(true);
       setOwnerMetricsStatus('ready');
-    } catch (err) {
-      setOwnerMetrics({
-        visitors: null,
-        emailSubmissions: null,
-        error: err?.message || 'Metrics unavailable',
-      });
+    } catch {
+      if (ownerPasscode.current !== passcode) return;
+      if (!ownerUnlocked) ownerPasscode.current = '';
       setOwnerMetricsStatus('error');
+      setOwnerMetricsError('Metrics are unavailable right now. Try again in a moment.');
     }
   };
 
-  useEffect(() => {
-    if (!open || !ownerUnlocked) return;
+  const handleOwnerUnlock = (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    ownerPasscode.current = String(new FormData(form).get('passcode') || '').trim();
+    form.reset();
     fetchOwnerMetrics();
-  }, [open, ownerUnlocked]);
+  };
 
   const handleResetTestingState = () => {
     resetForTesting();
@@ -287,14 +290,6 @@ export default function Menu() {
     const next = !metricsOptedOut;
     setMetricsOptOut(next);
     setMetricsOptedOutState(next);
-  };
-
-  const handleSuperOwnerUnlock = () => {
-    const input = window.prompt('Global reset passcode');
-    if ((input || '').trim().toLowerCase() === SUPER_OWNER_PASSCODE) {
-      sessionStorage.setItem('fogbound-super-owner-unlocked', '1');
-      setSuperOwnerUnlocked(true);
-    }
   };
 
   const handleGlobalReset = () => {
@@ -444,9 +439,14 @@ export default function Menu() {
             <h2>Owner</h2>
             <div className="menu-settings">
               {!ownerUnlocked ? (
-                <button onClick={handleOwnerUnlock}>
-                  Unlock Owner Tools
-                </button>
+                <form onSubmit={handleOwnerUnlock}>
+                  <label htmlFor="fogbound-owner-passcode">Owner passcode</label>
+                  <input id="fogbound-owner-passcode" name="passcode" type="password" autoComplete="current-password" required maxLength={256} />
+                  <button type="submit" disabled={ownerMetricsStatus === 'loading'}>
+                    {ownerMetricsStatus === 'loading' ? 'Checking…' : 'Unlock Owner Tools'}
+                  </button>
+                  {ownerMetricsError && <p role="status">{ownerMetricsError}</p>}
+                </form>
               ) : (
                 <>
                   <div className="owner-metrics-panel">
@@ -457,7 +457,7 @@ export default function Menu() {
                       </strong>
                     </div>
                     <div>
-                      <span>Unique Emails</span>
+                      <span>Email Submissions</span>
                       <strong>
                         {ownerMetrics?.emailSubmissions ?? '--'}
                       </strong>
@@ -605,16 +605,6 @@ export default function Menu() {
                         ))}
                       </div>
                     )}
-                    {ownerMetrics?.uniqueEmails?.length > 0 && (
-                      <div className="owner-metrics-detail owner-metrics-detail--wide owner-emails-detail">
-                        <span>Unique Emails Submitted</span>
-                        {ownerMetrics.uniqueEmails.map((email) => (
-                          <p key={email}>
-                            <b>{email}</b>
-                          </p>
-                        ))}
-                      </div>
-                    )}
                     {ownerMetrics?.eventBreakdown?.length > 0 && (
                       <div className="owner-metrics-detail">
                         <span>Event Details</span>
@@ -634,9 +624,7 @@ export default function Menu() {
                     >
                       {ownerMetricsStatus === 'loading' ? 'Loading' : 'Refresh'}
                     </button>
-                    {ownerMetricsStatus === 'error' && (
-                      <p>Metrics unavailable until storage is connected.</p>
-                    )}
+                    {ownerMetricsError && <p role="status">{ownerMetricsError}</p>}
                   </div>
                   <button className="menu-reset-owner" onClick={handleResetTestingState}>
                     Reset My Test Progress
@@ -644,15 +632,12 @@ export default function Menu() {
                   <button className="menu-reset-owner" onClick={handleToggleMetricsOptOut}>
                     Exclude This Device: {metricsOptedOut ? 'On' : 'Off'}
                   </button>
-                  {!superOwnerUnlocked ? (
-                    <button className="menu-reset-owner" onClick={handleSuperOwnerUnlock}>
-                      Unlock Global Reset
-                    </button>
-                  ) : (
-                    <button className="menu-reset-owner" onClick={handleGlobalReset}>
-                      Reset Site Progress (All Users)
-                    </button>
-                  )}
+                  <button className="menu-reset-owner" onClick={handleGlobalReset}>
+                    Reset Site Progress (All Users)
+                  </button>
+                  <button className="menu-reset-owner" onClick={lockOwnerTools}>
+                    Lock Owner Tools
+                  </button>
                 </>
               )}
             </div>

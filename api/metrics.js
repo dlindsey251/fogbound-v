@@ -1,9 +1,8 @@
+import { matchesPasscode } from './_owner-auth.js';
 import { kvCommand } from './_kv.js';
 import { METRIC_PERIOD_LABEL, METRIC_PERIOD_START, periodMetricKey } from './_metric-period.js';
 
-const OWNER_PASSCODE = 'fogbound-owner';
 const VISITORS_KEY = 'fogbound_metric_visitors';
-const EMAILS_KEY = 'fogbound_artifact_emails';
 const EVENTS_TOTAL_KEY = 'fogbound_metric_events_total';
 const ARTIFACT_INTERACTIONS_KEY = 'fogbound_metric_artifact_interactions';
 const JOURNEY_METRIC_START = '2026-08-10';
@@ -108,7 +107,7 @@ function getBody(req) {
 }
 
 function isOwner(req) {
-  return String(req.headers['x-owner-passcode'] || '') === OWNER_PASSCODE;
+  return matchesPasscode(req.headers?.['x-owner-passcode'], process.env.FOGBOUND_METRICS_PASSCODE);
 }
 
 export default async function handler(req, res) {
@@ -197,17 +196,17 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'x-owner-passcode');
     if (!isOwner(req)) return json(res, 403, { ok: false, error: 'Owner tools locked' });
     try {
       const [
         visitors,
-        rawEmails,
         eventsTotal,
         artifactInteractions,
         ...breakdownValues
       ] = await Promise.all([
         kvCommand('scard', VISITORS_KEY),
-        kvCommand('get', EMAILS_KEY),
         kvCommand('get', EVENTS_TOTAL_KEY),
         kvCommand('get', ARTIFACT_INTERACTIONS_KEY),
         ...EVENT_BREAKDOWN.map(([key]) => kvCommand('get', `fogbound_metric_event_${key}`)),
@@ -217,14 +216,6 @@ export default async function handler(req, res) {
       const eventValues = breakdownValues.slice(0, EVENT_BREAKDOWN.length);
       const artifactValues = breakdownValues.slice(EVENT_BREAKDOWN.length, EVENT_BREAKDOWN.length + ARTIFACT_BREAKDOWN.length);
       const funnelValues = breakdownValues.slice(EVENT_BREAKDOWN.length + ARTIFACT_BREAKDOWN.length);
-      let emails = [];
-      if (rawEmails) {
-        try {
-          emails = JSON.parse(rawEmails);
-        } catch (_err) {
-          emails = [];
-        }
-      }
       const [
         archiveAcquireTotal,
         archiveEmailSubmissionTotal,
@@ -323,10 +314,7 @@ export default async function handler(req, res) {
       return json(res, 200, {
         ok: true,
         visitors: Number(visitors || 0),
-        emailSubmissions: emails.length,
-        uniqueEmails: emails
-          .map((entry) => String(entry?.email || '').trim().toLowerCase())
-          .filter(Boolean),
+        emailSubmissions: Number(eventValues[EVENT_BREAKDOWN.findIndex(([key]) => key === 'email_submit')] || 0),
         eventsTotal: Number(eventsTotal || 0),
         artifactInteractions: Number(artifactInteractions || 0),
         eventBreakdown: EVENT_BREAKDOWN.map(([_key, label], index) => ({
@@ -398,7 +386,6 @@ export default async function handler(req, res) {
         ok: false,
         visitors: null,
         emailSubmissions: null,
-        uniqueEmails: [],
         eventsTotal: null,
         artifactInteractions: null,
         eventBreakdown: [],
@@ -415,7 +402,7 @@ export default async function handler(req, res) {
           items: [],
         },
         storageAvailable: false,
-        error: err?.message || 'Metrics unavailable',
+        error: 'Metrics unavailable',
       });
     }
   }

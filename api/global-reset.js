@@ -1,3 +1,4 @@
+import { matchesPasscode } from './_owner-auth.js';
 import { kvGet, kvSet } from './_kv.js';
 
 const RESET_KEY = 'fogbound_global_reset_epoch';
@@ -24,10 +25,8 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     try {
-      const pass = (req.body?.passcode ?? '').trim();
-      const expected = (process.env.GLOBAL_RESET_PASSCODE || '').trim();
-      if (!expected) return json(res, 500, { ok: false, error: 'Server passcode is not configured' });
-      if (pass.toLowerCase() !== expected.toLowerCase()) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!matchesPasscode(req.body?.passcode, process.env.FOGBOUND_RESET_PASSCODE)) {
         return json(res, 403, { ok: false, error: 'Invalid passcode' });
       }
 
