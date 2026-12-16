@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/bens-story", "destination": "/bens-story.html" }
+  ]
+}

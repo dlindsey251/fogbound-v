@@ -77,6 +77,40 @@ button {
     linear-gradient(180deg, rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.27));
 }
 
+.cabin-landing__shade::before,
+.cabin-landing__shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+
+.cabin-landing__shade::before {
+  mix-blend-mode: soft-light;
+  background: radial-gradient(ellipse 18% 15% at 52.4% 52%, #ffb66f87 0%, #d58b5270 23%, #97603a40 53%, transparent 95%);
+}
+
+.cabin-landing__shade::after {
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 18% 7% at 56.5% 78.1%, #b985482b 0%, #9a623021 26%, #86552d11 59%, transparent 98%),
+    radial-gradient(ellipse 12% 7.7% at 52.4% 53.2%, #b47f4c3b 0%, #70482324 39%, transparent 94%);
+}
+
+.cabin-landing.is-lantern-lit .cabin-landing__shade::before,
+.cabin-landing.is-lantern-lit .cabin-landing__shade::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cabin-landing__shade::before,
+  .cabin-landing__shade::after {
+    transition: none;
+  }
+}
+
 .cabin-lantern-toggle {
   position: absolute;
   z-index: 7;
