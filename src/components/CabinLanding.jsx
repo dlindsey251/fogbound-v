@@ -337,6 +337,11 @@ export default function CabinLanding({ onEnter }) {
       return;
     }
 
+    if (!checkout && openPanel === 'journal') {
+      openJournal('direct_link');
+      return;
+    }
+
     if (!checkout && openPanel === 'archive') {
       setPanel('archive');
       if (selectedEntry) {
