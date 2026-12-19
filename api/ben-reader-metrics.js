@@ -3,6 +3,8 @@ import { kvCommand } from './_kv.js';
 
 const timeZone = 'America/Chicago';
 const firstTrackedDate = '2026-12-17';
+const firstEndTrackedDate = '2026-12-19';
+const eventTypes = new Set(['open', 'archive_click', 'end_seen']);
 const dayFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
 });
@@ -32,7 +34,7 @@ export function createHandler({ now = () => new Date(), command = kvCommand } = 
         if (!allowedOrigins.has(req.headers?.origin) || (site && site !== 'same-origin')) {
           return send(403, { ok: false });
         }
-        if (req.body !== 'open' && req.body !== 'archive_click') return send(400, { ok: false });
+        if (!eventTypes.has(req.body)) return send(400, { ok: false });
         await command('incr', key(reportingDate(now()), req.body));
         return res.status(204).end();
       }
@@ -52,21 +54,27 @@ export function createHandler({ now = () => new Date(), command = kvCommand } = 
       const today = reportingDate(now());
       const dates = localCalendarDates(today, Number(rawDays));
       const tracked = dates.filter(date => date >= firstTrackedDate);
-      const keys = tracked.flatMap(date => [key(date, 'open'), key(date, 'archive_click')]);
+      const endTracked = dates.filter(date => date >= firstEndTrackedDate);
+      const keys = [...tracked.flatMap(date => [key(date, 'open'), key(date, 'archive_click')]),
+        ...endTracked.map(date => key(date, 'end_seen'))];
       const counts = keys.length ? await command('mget', ...keys) : [];
       if (!Array.isArray(counts) || counts.length !== keys.length ||
           counts.some(value => value !== null && !/^\d+$/.test(String(value)))) {
         throw new Error('Missing counters');
       }
       return send(200, {
-        ok: true, timezone: timeZone, firstTrackedDate,
+        ok: true, timezone: timeZone, firstTrackedDate, firstEndTrackedDate,
         days: dates.map(date => {
           const i = tracked.indexOf(date) * 2;
           const coverage = i < 0 ? 'not_tracked' : date === today || date === firstTrackedDate ? 'partial' : 'full';
+          const endIndex = endTracked.indexOf(date);
+          const endCoverage = endIndex < 0 ? 'not_tracked' :
+            date === today || date === firstEndTrackedDate ? 'partial' : 'full';
           return {
-            date, coverage,
+            date, coverage, endCoverage,
             opens: i < 0 ? null : Number(counts[i] ?? 0),
             archiveClicks: i < 0 ? null : Number(counts[i + 1] ?? 0),
+            endViews: endIndex < 0 ? null : Number(counts[tracked.length * 2 + endIndex] ?? 0),
           };
         }),
       });
