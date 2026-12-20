@@ -10,6 +10,25 @@ const JOURNEY_METRIC_LABEL = 'Since Aug 10';
 
 const EVENT_BREAKDOWN = [
   ['site_visit', 'Site visits'],
+  ['reading_home', 'Reading homepage viewed'],
+  ['ben_start', 'Ben’s Story opened'],
+  ['ben_end', 'Ben’s Story last paragraph seen'],
+  ['ben_sample', 'Ben’s Story to A Mother’s Warning'],
+  ['ben_audio', 'Ben’s Story to audio preview'],
+  ['ben_order', 'Ben’s Story to audiobook checkout'],
+  ['nested_start', 'Nested Dolls opened'],
+  ['nested_end', 'Nested Dolls last paragraph seen'],
+  ['nested_sample', 'Nested Dolls to 18:21 sample'],
+  ['nested_order', 'Nested Dolls to 18:21 checkout'],
+  ['fog_offer', 'Audiobook offer viewed'],
+  ['west_offer', '18:21 offer viewed'],
+  ['fog_order', 'Audiobook checkout ready'],
+  ['west_order', '18:21 checkout ready'],
+  ['order_error', 'Checkout start failed'],
+  ['verified_sale_ben', 'Paid audiobook orders from Ben’s Story'],
+  ['verified_sale_nested', 'Paid collection orders from Nested Dolls'],
+  ['verified_sale_fog', 'Paid audiobook orders from book page'],
+  ['verified_sale_west', 'Paid collection orders from book page'],
   ['library_open', 'Library opened'],
   ['entrance_guided_impression', 'Guided entrance shown'],
   ['library_open_guided_v1', 'Guided entrance opened'],
@@ -116,6 +135,9 @@ export default async function handler(req, res) {
       const body = getBody(req);
       const visitorId = String(body.visitorId || '').trim().slice(0, 120);
       if (!visitorId) return json(res, 400, { ok: false, error: 'Missing visitor id' });
+      if (String(body.eventType || '').trim().startsWith('verified_sale_')) {
+        return json(res, 400, { ok: false, error: 'Reserved event' });
+      }
       await kvCommand('sadd', VISITORS_KEY, visitorId);
       await kvCommand('sadd', periodMetricKey('visitors'), visitorId);
       const eventType = String(body.eventType || '').trim().slice(0, 80);

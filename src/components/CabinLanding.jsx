@@ -1,3 +1,4 @@
+import { wordsHook, wordsScene } from '../reading/words';
 import { useEffect, useRef, useState } from 'react';
 import { playLandPlaylist, playLandPreview, playLandTrackFrom, subscribeAudioState, toggleMusicPaused } from '../systems/audioSystem';
 import EmbeddedCheckoutPanel from './EmbeddedCheckoutPanel';
@@ -56,8 +57,8 @@ const ARCHIVE_ITEMS = [
     title: 'Recovered Entries: 18:21',
     artifactId: '18-21',
     featured: true,
-    teaser: "The fog began before the forest. Four recovered accounts trace the promises, wounds, and memories that led J, Kelly, and Tail to Hell's Doorstep.",
-    body: "The complete pre-fog saga.\n\nIncludes Entry 0, Entry 1, Entry 2, and Kelly's recovered account—in their intended reading order.\n\nThree travelers cross Hell's Doorstep toward a forest swallowed by violet fog. One searches for something he lost. One hides behind laughter. One carries a wound that refuses to heal.\n\nBound together by old promises and the teachings of a man they can never quite leave behind, J, Kelly, and Tail must confront the memories, regrets, and unseen burdens that travel with them. As tensions rise and old scars are reopened, each is forced to decide what they're willing to carry—and what they're willing to let die.",
+    teaser: wordsHook,
+    body: wordsScene + '\n\nThe collection includes Ben’s Story, Nested Dolls, 18:21 and Kelly’s recovered account in one PDF.',
     href: '/Full%201821.pdf',
     download: 'Full 1821.pdf',
     purchase: true,
@@ -133,7 +134,7 @@ const DISCOVERED_ITEMS = [
     id: 'entry1',
     title: 'What Lies In The Fog',
     artifactId: 'entry1',
-    body: 'Five strangers enter an eerie fog. Decide what the recovered account is worth to you.',
+    body: 'Get the complete What Lies in the Fog audiobook and PDF together. Choose your price.',
     href: '/What%20Lies%20In%20The%20Fog-%20Veil.pdf',
     download: 'What lies in the fog- veil.pdf',
     purchase: true,
@@ -193,6 +194,12 @@ export default function CabinLanding({ onEnter }) {
   );
   const [panel, setPanel] = useState(null);
   const [archiveDetail, setArchiveDetail] = useState(null);
+  const detailRef = useRef(null);
+  useEffect(() => {
+    if (panel === 'archive' && archiveDetail) {
+      detailRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [panel, archiveDetail]);
   const [archiveDetailExpanded, setArchiveDetailExpanded] = useState(false);
   const [archiveEmail, setArchiveEmail] = useState('');
   const [archiveEmailStatus, setArchiveEmailStatus] = useState('idle');
@@ -345,7 +352,7 @@ export default function CabinLanding({ onEnter }) {
     if (!checkout && openPanel === 'archive') {
       setPanel('archive');
       if (selectedEntry) {
-        const item = ARCHIVE_ITEMS.find((entry) => entry.artifactId === selectedEntry);
+        const item = [...ARCHIVE_ITEMS, ...DISCOVERED_ITEMS].find((entry) => entry.artifactId === selectedEntry);
         if (item) setArchiveDetail(item);
       }
       return;
@@ -756,6 +763,11 @@ export default function CabinLanding({ onEnter }) {
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
     >
+      {!panel && !journalPrototypeOpen && !leaving && (
+        <a href="/" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
+          style={{position:'fixed',top:'max(14px, env(safe-area-inset-top))',left:'16px',zIndex:45,
+            color:'#faebcf',font:'16px Georgia, serif',background:'#130e0bc9',padding:'12px 18px',borderRadius:4}}>Stories</a>
+      )}
       <div className="cabin-stage" ref={stageRef}>
         <div className="cabin-landing__image" aria-hidden="true" />
         <div className="cabin-landing__shade" aria-hidden="true" />
@@ -958,7 +970,7 @@ export default function CabinLanding({ onEnter }) {
               )}
 
               {archiveDetail && (
-                <div className="cabin-archive-detail">
+                <div className="cabin-archive-detail" ref={detailRef}>
                   <h4>{archiveDetail.title}</h4>
                   {archiveDetail.teaser ? (
                     <>
@@ -1305,8 +1317,7 @@ export default function CabinLanding({ onEnter }) {
           }}
           onRecoverWhatLies={() => {
             setJournalPrototypeOpen(false);
-            setActiveHotspot('gramophone');
-            setPanel('soundtrack');
+            window.location.assign('/what-lies-in-the-fog');
           }}
           onPurchase={() => {
             if (owns1821) {

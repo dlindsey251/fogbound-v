@@ -1,5 +1,9 @@
 {
   "rewrites": [
-    { "source": "/bens-story", "destination": "/bens-story.html" }
+    { "source": "/bens-story", "destination": "/index.html" },
+    { "source": "/nested-dolls", "destination": "/index.html" },
+    { "source": "/what-lies-in-the-fog", "destination": "/index.html" },
+    { "source": "/18-21", "destination": "/index.html" },
+    { "source": "/library", "destination": "/index.html" }
   ]
 }

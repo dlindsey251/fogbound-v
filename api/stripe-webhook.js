@@ -1,3 +1,4 @@
+import { paidReadingEvent } from './_reading-source.js';
 import Stripe from 'stripe';
 import { kvCommand } from './_kv.js';
 import { sendArtifactEmail, storeEmail, trackArchiveAcquire } from './artifact-email.js';
@@ -43,6 +44,14 @@ async function fulfillCheckoutSession(session, origin) {
     sessionId: session.id,
     customerId: session.customer,
   });
+  // The signed, paid event was deduplicated above. Never count a checkout click as a sale.
+  const sale = paidReadingEvent(session);
+  if (sale) {
+    await Promise.allSettled([
+      kvCommand('incr', 'fogbound_metric_event_' + sale),
+      kvCommand('incr', periodMetricKey('event_' + sale)),
+    ]);
+  }
   const claimToken = await createClaim(email);
   const archiveReturnUrl = claimToken
     ? `${origin}/api/archive-claim?token=${encodeURIComponent(claimToken)}`

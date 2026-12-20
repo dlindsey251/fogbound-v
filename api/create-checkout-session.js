@@ -1,3 +1,4 @@
+import { readingSource } from './_reading-source.js';
 import Stripe from 'stripe';
 
 const PURCHASE_ITEMS = {
@@ -84,6 +85,7 @@ export default async function handler(req, res) {
       });
     }
     const origin = getOrigin(req);
+    const source = readingSource(artifactId, body.readingSource);
     const stripe = new Stripe(secretKey);
     const session = await stripe.checkout.sessions.create({
       ui_mode: 'embedded_page',
@@ -106,6 +108,7 @@ export default async function handler(req, res) {
       metadata: {
         artifactId,
         itemName: item.name,
+        ...(source ? { readingSource: source } : {}),
         contributionAmount: item.flexibleAmount ? String(unitAmount) : '',
       },
       return_url: `${origin}/?checkout=complete&artifact=${encodeURIComponent(artifactId)}&session_id={CHECKOUT_SESSION_ID}`,
