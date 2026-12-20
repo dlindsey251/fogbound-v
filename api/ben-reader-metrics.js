@@ -1,5 +1,6 @@
 import { matchesPasscode } from './_owner-auth.js';
 import { kvCommand } from './_kv.js';
+import { firstParagraphTrackedDate, paragraphCount, reportParagraphs, saveParagraph } from './_ben-paragraph-depth.js';
 
 const timeZone = 'America/Chicago';
 const firstTrackedDate = '2026-12-17';
@@ -34,6 +35,12 @@ export function createHandler({ now = () => new Date(), command = kvCommand } = 
         if (!allowedOrigins.has(req.headers?.origin) || (site && site !== 'same-origin')) {
           return send(403, { ok: false });
         }
+        if (typeof req.body === 'string' && req.body.startsWith('paragraph:')) {
+          const today = reportingDate(now());
+          const [yesterday] = localCalendarDates(today, 2);
+          if (!await saveParagraph(command, req.body, today, yesterday)) return send(400, { ok: false });
+          return res.status(204).end();
+        }
         if (!eventTypes.has(req.body)) return send(400, { ok: false });
         await command('incr', key(reportingDate(now()), req.body));
         return res.status(204).end();
@@ -62,15 +69,25 @@ export function createHandler({ now = () => new Date(), command = kvCommand } = 
           counts.some(value => value !== null && !/^\d+$/.test(String(value)))) {
         throw new Error('Missing counters');
       }
+      const withParagraphs = req.query?.depth === '1';
+      const paragraphDates = withParagraphs ? dates.filter(date => date >= firstParagraphTrackedDate) : [];
+      const stops = await reportParagraphs(command, paragraphDates);
       return send(200, {
         ok: true, timezone: timeZone, firstTrackedDate, firstEndTrackedDate,
+        ...(withParagraphs ? { firstParagraphTrackedDate, paragraphCount } : {}),
         days: dates.map(date => {
           const i = tracked.indexOf(date) * 2;
           const coverage = i < 0 ? 'not_tracked' : date === today || date === firstTrackedDate ? 'partial' : 'full';
           const endIndex = endTracked.indexOf(date);
           const endCoverage = endIndex < 0 ? 'not_tracked' :
             date === today || date === firstEndTrackedDate ? 'partial' : 'full';
+          const paragraphIndex = paragraphDates.indexOf(date);
           return {
+            ...(withParagraphs ? {
+              paragraphCoverage: paragraphIndex < 0 ? 'not_tracked' :
+                date === today || date === firstParagraphTrackedDate ? 'partial' : 'full',
+              paragraphStops: paragraphIndex < 0 ? null : stops[paragraphIndex],
+            } : {}),
             date, coverage, endCoverage,
             opens: i < 0 ? null : Number(counts[i] ?? 0),
             archiveClicks: i < 0 ? null : Number(counts[i + 1] ?? 0),
