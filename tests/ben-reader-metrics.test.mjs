@@ -138,3 +138,78 @@ test('last paragraph counts once only when visible and never from opted-out brow
     assert.deepEqual(events, optedOut ? [] : ['open', 'end_seen']);
   }
 });
+
+test('paragraph tracking sends the latest stopping point, including scrolling back', () => {
+  const script = readFileSync(new URL('../public/ben-reader-metrics.js', import.meta.url), 'utf8');
+  for (const optedOut of [false, true]) {
+    const events = [], listeners = {}, windowListeners = {};
+    let y = 0, pending;
+    const paragraphs = Array.from({ length: 99 }, (_, i) => ({
+      getBoundingClientRect: () => ({ top: 200 + i * 100 - y }),
+    }));
+    const document = {
+      visibilityState: 'hidden', querySelector: () => null,
+      querySelectorAll: () => paragraphs,
+      addEventListener: (name, fn) => (listeners[name] ||= []).push(fn),
+    };
+    const emit = name => listeners[name].forEach(fn => fn());
+    runInNewContext(script, {
+      document, window: { innerHeight: 200, addEventListener: (name, fn) => { windowListeners[name] = fn; } },
+      crypto: { getRandomValues: arr => arr.fill(17) },
+      localStorage: { getItem: () => optedOut ? '1' : null },
+      navigator: { sendBeacon: (url, body) => { events.push(body); return true; } },
+      setTimeout: fn => { pending = fn; }, clearTimeout: () => { pending = null; },
+    });
+    assert.deepEqual(events, []);
+    document.visibilityState = 'visible';
+    emit('visibilitychange');
+    y = 500; windowListeners.scroll(); pending();
+    y = 300; windowListeners.scroll();
+    document.visibilityState = 'hidden'; emit('visibilitychange');
+    windowListeners.pagehide();
+    assert.deepEqual(events.filter(e => e.startsWith('paragraph:')).map(e => e.split(':').slice(2)),
+      optedOut ? [] : [['11'.repeat(12), '1', '0'], ['11'.repeat(12), '2', '5'], ['11'.repeat(12), '3', '3']]);
+  }
+});
+
+test('owner depth report is optional and distinguishes not tracked from no visits', async () => {
+  const token = 'b'.repeat(64);
+  process.env.FOGBOUND_READER_REPORT_TOKEN = token;
+  const id = 'a'.repeat(24);
+  const handler = createHandler({
+    now: () => new Date('2026-12-20T18:00:00Z'),
+    command: async (op, ...args) => {
+      if (op === 'mget') return args.map(() => null);
+      assert.equal(op, 'eval');
+      if (args[0].includes('HGETALL')) {
+        assert.equal(args[1], 2);
+        return [['0', 1, '17', 2, '2', 0], []];
+      }
+      assert.equal(args[1], 2);
+      assert.match(args[2], /visit:2026-12-19:/);
+      assert.match(args[3], /counts:2026-12-19$/);
+      assert.deepEqual(args.slice(4), ['2', '22']);
+      return 1;
+    },
+  });
+  async function request(req) {
+    const res = { setHeader() {}, status(code) { this.code = code; return this; },
+      json(body) { this.body = body; }, end() {} };
+    await handler(req, res);
+    return res;
+  }
+  const headers = { origin: 'https://fogboundstories.com', 'sec-fetch-site': 'same-origin' };
+  const send = body => request({ method: 'POST', body, headers });
+  assert.equal((await send(`paragraph:2026-12-19:${id}:2:22`)).code, 204);
+  assert.equal((await send(`paragraph:2026-12-19:${id}:2:100`)).code, 400);
+  assert.equal((await send(`paragraph:2026-12-18:${id}:2:22`)).code, 400);
+  const report = await request({ method: 'GET', query: { days: '3', depth: '1' },
+    headers: { authorization: 'Bearer ' + token } });
+  assert.equal(report.code, 200);
+  assert.equal(report.body.paragraphCount, 99);
+  assert.deepEqual(report.body.days.map(d => [d.paragraphCoverage, d.paragraphStops]), [
+    ['not_tracked', null],
+    ['partial', [{ paragraph: 0, visits: 1 }, { paragraph: 17, visits: 2 }]],
+    ['partial', []],
+  ]);
+});

@@ -48,6 +48,58 @@
     observeEnd();
   }
 
+  const paragraphs = [...(document.querySelectorAll?.('.prose > p') ?? [])];
+  if (paragraphs.length === 99 && globalThis.crypto?.getRandomValues) {
+    const readingDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    let visit, day, sequence = 0, last = -1, timer;
+
+    function recordStop(allowHidden = false) {
+      if (document.prerendering || (!allowHidden && document.visibilityState !== 'visible')) return;
+      if (!visit) {
+        if (document.visibilityState !== 'visible') return;
+        visit = Array.from(crypto.getRandomValues(new Uint8Array(12)),
+          byte => byte.toString(16).padStart(2, '0')).join('');
+        const parts = Object.fromEntries(readingDay.formatToParts(new Date())
+          .map(({ type, value }) => [type, value]));
+        day = `${parts.year}-${parts.month}-${parts.day}`;
+      }
+      const line = window.innerHeight * 0.55;
+      let lo = 0, hi = paragraphs.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (paragraphs[mid].getBoundingClientRect().top <= line) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo === last) return;
+      last = lo;
+      count(`paragraph:${day}:${visit}:${++sequence}:${lo}`);
+    }
+
+    function queueStop() {
+      if (document.visibilityState !== 'visible' || document.prerendering) return;
+      clearTimeout(timer);
+      timer = setTimeout(recordStop, 800);
+    }
+
+    function flushStop() {
+      clearTimeout(timer);
+      if (visit) recordStop(true);
+    }
+
+    window.addEventListener('scroll', queueStop, { passive: true });
+    window.addEventListener('resize', queueStop, { passive: true });
+    window.addEventListener('pagehide', flushStop);
+    window.addEventListener('pageshow', queueStop);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') recordStop();
+      else flushStop();
+    });
+    document.addEventListener('prerenderingchange', () => recordStop(), { once: true });
+    recordStop();
+  }
+
   function onArchiveClick() {
     if (clicked) return;
     clicked = true;
